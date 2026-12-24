@@ -1,5 +1,8 @@
 # awsm-compose
 
+> [!WARNING]
+> **Experimental.** It does **not** yet handle real Component Model binaries or run components end to end. It is being rebuilt against the official test corpus.
+
 [![CI](https://github.com/awsm-cr/awsm-compose/actions/workflows/ci.yml/badge.svg)](https://github.com/awsm-cr/awsm-compose/actions/workflows/ci.yml)
 
 Pure-Crystal **WebAssembly Component Model composer** (similar to `wac` / `wasm-tools compose`) that wires multiple WebAssembly components into a single self-contained composed component binary, built on [`awsm-component-ast`](https://github.com/awsm-cr/awsm-component-ast), [`awsm-component-wasm`](https://github.com/awsm-cr/awsm-component-wasm), and [`awsm-component-validator`](https://github.com/awsm-cr/awsm-component-validator).
