@@ -1,0 +1,17 @@
+name: awsm-compose
+version: 0.1.0
+
+authors:
+  - Stephen Belanger <admin@stephenbelanger.com>
+
+crystal: '>= 1.18.2'
+
+dependencies:
+  awsm-component-ast:
+    github: awsm-cr/awsm-component-ast
+  awsm-component-wasm:
+    github: awsm-cr/awsm-component-wasm
+  awsm-component-validator:
+    github: awsm-cr/awsm-component-validator
+
+license: MIT
