@@ -1,0 +1,98 @@
+require "../spec_helper"
+
+private alias AST = Awsm::Component::AST
+private alias Compose = Awsm::Compose
+private alias ExportRef = Awsm::Compose::ExportRef
+private alias ImportRef = Awsm::Compose::ImportRef
+
+private def graph : Compose::Graph
+  Compose::Graph.new.add_component("app", APP).add_component("counter", COUNTER)
+end
+
+# A component that expects `mode` to be something else than the others do.
+private def other_config : AST::Component
+  mode = AST::ExportDecl.new(AST::ExternName.new("mode"), AST::TypeExtern.new(AST::TypeBound.new(0_u32)))
+  AST::Component.new([
+    AST::TypeDef.new(AST::ScopeTypeDef.new(:instance, [AST::TypeDef.new(AST::EnumDef.new(["sideways"])), mode] of AST::Declaration)),
+    AST::Import.new(AST::ExternName.new(CONFIG), AST::InstanceExtern.new(0_u32)),
+  ] of AST::Definition)
+end
+
+describe Awsm::Compose do
+  describe ".plug" do
+    it "connects components, sharing the imports that are left" do
+      composed = Compose.plug(APP, [COUNTER])
+      imports(composed).should eq [CONFIG]
+      instance = run(composed)
+      instance.exports.keys.should eq ["run", "limits"]
+      instance.call("run").should eq 110_u32
+      instance.call("limits").as(Awsm::Component::Values::Record)["start"].should eq 100_u32
+    end
+
+    it "ignores plugs that are not needed" do
+      Compose.plug(APP, [COUNTER, COUNTER]).should eq Compose.plug(APP, [COUNTER])
+    end
+
+    it "keeps imports that no plug provides" do
+      imports(Compose.plug(APP, [] of Bytes)).should eq [CONFIG, "test:demo/counter@1.0.0"]
+    end
+  end
+
+  describe Awsm::Compose::Graph do
+    it "connects instances as told" do
+      composed = graph
+        .instantiate("first", "counter", {CONFIG => ImportRef.new("test:demo/config@1.0.7")})
+        .instantiate("app", "app", {
+          "test:demo/counter@1.0.0" => ExportRef.new("first", "test:demo/counter@1.0.1"),
+          CONFIG                    => ImportRef.new("test:demo/config@1.0.7"),
+        })
+        .export("app", "run", as: "main")
+        .compose_bytes
+      imports(composed).should eq ["test:demo/config@1.0.7"]
+      instance = run(composed, "test:demo/config@1.0.7")
+      instance.exports.keys.should eq ["main"]
+      instance.call("main").should eq 110_u32
+    end
+
+    it "embeds a component once for all its instances" do
+      composed = graph.instantiate("a", "counter").instantiate("b", "counter").export_all("a").compose
+      composed.definitions.count(&.is_a?(Awsm::Component::AST::Component)).should eq 1
+      composed.definitions.count(&.is_a?(Awsm::Component::AST::Instantiate)).should eq 2
+    end
+
+    it "accepts instances in any order" do
+      graph
+        .instantiate("app", "app", {"test:demo/counter@1.0.0" => ExportRef.new("counter", "test:demo/counter@1.0.1")})
+        .instantiate("counter", "counter")
+        .instantiation_order.should eq ["counter", "app"]
+    end
+
+    it "reports mistakes" do
+      expect_raises(Compose::DuplicateNameError, "component `app`") { graph.add_component("app", APP) }
+      expect_raises(Compose::DuplicateNameError, "instance `a`") { graph.instantiate("a", "app").instantiate("a", "app") }
+      expect_raises(Compose::DuplicateNameError, "export `run`") { graph.instantiate("a", "app").export("a", "run").export_all("a") }
+      expect_raises(Compose::MissingComponentError, "`other`") { graph.instantiate("a", "other") }
+      expect_raises(Compose::MissingInstanceError, "`a`") { graph.export("a", "run") }
+      expect_raises(Compose::MissingExportError, "`nothing`") { graph.instantiate("a", "app").export("a", "nothing") }
+      expect_raises(Compose::MissingImportError, "`nothing`") { graph.instantiate("a", "app", {"nothing" => ImportRef.new("x")}) }
+      expect_raises(Compose::MissingExportError, "`x`") do
+        graph.instantiate("b", "counter").instantiate("a", "app", {CONFIG => ExportRef.new("b", "x")}).compose
+      end
+      expect_raises(Compose::ImportMismatchError, "missing expected export `mode`") do
+        graph.instantiate("b", "counter").instantiate("a", "app", {CONFIG => ExportRef.new("b", "test:demo/counter@1.0.1")}).compose
+      end
+      expect_raises(Compose::ImportMismatchError, "instances need different types of import `test:demo/config@1.0.0`: export `mode`") do
+        graph.add_component("other", other_config).instantiate("a", "app").instantiate("b", "other").compose
+      end
+    end
+
+    it "reports cycles" do
+      error = expect_raises(Compose::CycleError) do
+        graph.instantiate("a", "app", {"test:demo/counter@1.0.0" => ExportRef.new("b", "run")})
+          .instantiate("b", "app", {"test:demo/counter@1.0.0" => ExportRef.new("a", "run")})
+          .compose
+      end
+      error.cycle.should eq ["a", "b", "a"]
+    end
+  end
+end

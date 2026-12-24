@@ -14,4 +14,8 @@ dependencies:
   awsm-component-validator:
     github: awsm-cr/awsm-component-validator
 
+development_dependencies:
+  awsm-component-runtime:
+    github: awsm-cr/awsm-component-runtime
+
 license: MIT
