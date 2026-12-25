@@ -116,6 +116,20 @@ describe Awsm::Compose do
       types.exports.keys.should eq ["fields", "headers", "trailers", "[method]fields.get", "[static]fields.copy"]
     end
 
+    it "refuses types that are small in a component and enormous when written out" do
+      component = parse(String.build do |io|
+        io << %[(component (type $t0 (instance (export "f" (func)))) ]
+        18.times do |i|
+          io << "(type $t#{i + 1} (instance (alias outer 1 $t#{i} (type $a)) "
+          io << %[(export "a" (instance (type $a))) (export "b" (instance (type $a))))) ]
+        end
+        io << %[(import "x" (instance (type $t18))))]
+      end)
+      expect_raises(Awsm::Error::Base, "too large") do
+        Compose::Graph.new.add_component("c", component).instantiate("c", "c").compose
+      end
+    end
+
     it "keeps attributes of names" do
       component = parse(<<-WAT)
         (component

@@ -42,6 +42,22 @@ module Awsm::Compose
     @exported_value_types = {} of Types::ValueType => Path
     @exported_resources = ResourceNames(Path).new
 
+    # Definitions and references that describing types may take in all. The type of
+    # an instance is written out wherever it is used, so a few bytes can stand for
+    # gigabytes.
+    private MAX_DEFINITIONS = 200_000
+
+    @definitions = 0
+
+    # Accounts for one definition or reference in this or an inner space.
+    protected def count_definition : Nil
+      if parent = @parent
+        return parent.count_definition
+      end
+      @definitions += 1
+      raise Error.new("the types of the composed component are too large when written out") if @definitions > MAX_DEFINITIONS
+    end
+
     def initialize(@parent : TypeSpace? = nil)
       @value_types.compare_by_identity
       @exported_value_types.compare_by_identity
@@ -102,6 +118,7 @@ module Awsm::Compose
 
     # A reference to a value type.
     def value_type(type : Types::ValueType) : AST::ValType
+      count_definition
       find(type) || type.as?(Types::PrimitiveType).try(&.kind) || define(AST::TypeDef.new(definition(type))).tap { |index| bind(type, index) }
     end
 
@@ -157,6 +174,7 @@ module Awsm::Compose
     private def core_module_type(type : Types::CoreModuleType) : UInt32
       declarations = [] of AST::CoreModuleDecl
       section = type.types.section
+      (section.size + type.imports.size + type.exports.size).times { count_definition }
       section.groups.each { |group| declarations << AST::CoreRecGroup.new(group.map { |index| section[index] }) }
       type.imports.each { |module_name, name, entity| declarations << AST::CoreImportDecl.new(module_name, name, entity.type) }
       type.exports.each { |name, entity| declarations << AST::CoreExportDecl.new(name, entity.type) }
@@ -199,18 +217,21 @@ module Awsm::Compose
     @instances = 0_u32
 
     protected def define_instance(definition : AST::ExportAlias) : UInt32
+      count_definition
       @declarations << definition
       @instances += 1
       @instances - 1
     end
 
     protected def define_core(definition : AST::CoreTypeDef) : UInt32
+      count_definition
       @declarations << definition
       @core_types += 1
       @core_types - 1
     end
 
     protected def define(definition : AST::TypeDef | AST::ExportAlias | AST::OuterAlias) : UInt32
+      count_definition
       @declarations << definition
       @types += 1
       @types - 1
@@ -246,16 +267,19 @@ module Awsm::Compose
     end
 
     protected def define_instance(definition : AST::ExportAlias) : UInt32
+      count_definition
       @builder.add(definition)
       @builder.last(:instance)
     end
 
     protected def define_core(definition : AST::CoreTypeDef) : UInt32
+      count_definition
       @builder << definition
       @builder.last_core_type
     end
 
     protected def define(definition : AST::TypeDef | AST::ExportAlias | AST::OuterAlias) : UInt32
+      count_definition
       @builder.add(definition)
       @builder.last(:type)
     end
