@@ -9,9 +9,30 @@ module Awsm::Compose
     alias AST = Component::AST
     alias Types = Component::Types
 
+    # What is known about resource types. One resource can have several names, each
+    # with a type of its own, and its methods must use the one they are named after.
+    private class ResourceNames(T)
+      @by_name = {} of Types::ResourceType => T
+      @by_resource = {} of Types::ResourceType => T
+
+      def initialize
+        @by_name.compare_by_identity
+      end
+
+      # The first name of a resource also stands for those that are not known.
+      def add(type : Types::ResourceType, value : T) : Nil
+        @by_name[type] = value
+        @by_resource[type] ||= value
+      end
+
+      def []?(type : Types::ResourceType) : T?
+        @by_name[type]? || @by_resource[type]?
+      end
+    end
+
     getter parent : TypeSpace?
     @value_types = {} of Types::ValueType => UInt32
-    @resources = {} of Types::ResourceType => UInt32
+    @resources = ResourceNames(UInt32).new
 
     # Where a type is exported: an instance, the names of instances in it that lead
     # to the type, and its name.
@@ -19,7 +40,7 @@ module Awsm::Compose
 
     # Types that can be aliased from an instance.
     @exported_value_types = {} of Types::ValueType => Path
-    @exported_resources = {} of Types::ResourceType => Path
+    @exported_resources = ResourceNames(Path).new
 
     def initialize(@parent : TypeSpace? = nil)
       @value_types.compare_by_identity
@@ -39,7 +60,7 @@ module Awsm::Compose
     def bind(type : Types::AnyType, index : UInt32) : Nil
       case type
       when Types::ValueType    then @value_types[type] = index
-      when Types::ResourceType then @resources[type] = index
+      when Types::ResourceType then @resources.add(type, index)
       end
     end
 
@@ -50,7 +71,7 @@ module Awsm::Compose
         path = Path.new(instance, inner, name)
         case exported = entity.type
         when Types::ValueType    then @exported_value_types[exported] = path
-        when Types::ResourceType then @exported_resources[exported] ||= path
+        when Types::ResourceType then @exported_resources.add(exported, path)
         end
       end
       type.exports.each { |name, entity| bind(instance, entity, inner + [name]) if entity.is_a?(Types::InstanceType) }

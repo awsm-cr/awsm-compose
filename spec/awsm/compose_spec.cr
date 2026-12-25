@@ -101,6 +101,21 @@ describe Awsm::Compose do
       Awsm::Component.load(composed).type.exports.keys.should eq ["outer", "s", "record", "drop"]
     end
 
+    it "tells apart the names of one resource" do
+      component = parse(<<-WAT)
+        (component
+          (import "a:b/types" (instance $types
+            (export "fields" (type $fields (sub resource)))
+            (export "headers" (type $headers (eq $fields)))
+            (export "trailers" (type (eq $fields)))
+            (export "[method]fields.get" (func (param "self" (borrow $fields))))
+            (export "[static]fields.copy" (func (param "of" (borrow $headers)) (result (own $fields)))))))
+        WAT
+      composed = Compose::Graph.new.add_component("c", component).instantiate("c", "c").instantiate("d", "c").compose_bytes
+      types = Awsm::Component.load(composed).type.imports["a:b/types"].as(Awsm::Component::Types::InstanceType)
+      types.exports.keys.should eq ["fields", "headers", "trailers", "[method]fields.get", "[static]fields.copy"]
+    end
+
     it "keeps attributes of names" do
       component = parse(<<-WAT)
         (component

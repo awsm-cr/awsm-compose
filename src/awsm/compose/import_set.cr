@@ -78,7 +78,7 @@ module Awsm::Compose
     # The type that satisfies all needs, with types of the composed component.
     private def merge(name : String, needs : Array(Need)) : Types::Entity
       first = needs.first
-      return Types.substitute(first.type, first.subtyping.substitution) unless needs.all?(&.type.is_a?(Types::InstanceType))
+      return Types.substitute(first.type, first.subtyping.substitution(keep_aliases: true)) unless needs.all?(&.type.is_a?(Types::InstanceType))
       exports = {} of String => Types::Entity
       names = {} of String => AST::ExternName
       needs.each do |need|
@@ -86,7 +86,7 @@ module Awsm::Compose
         # What this finds out about types is about the merged type only.
         subtyping = need.subtyping.fork
         need.type.as(Types::InstanceType).exports.each do |export, type|
-          merged = exports[export] ||= Types.substitute(type, subtyping.substitution)
+          merged = exports[export] ||= Types.substitute(type, subtyping.substitution(keep_aliases: true))
           Compose.check(subtyping, merged, type, "instances need different types of import `#{name}`: export `#{export}`")
         end
       end
