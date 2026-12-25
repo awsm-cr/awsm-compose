@@ -1,8 +1,5 @@
 # awsm-compose
 
-> [!WARNING]
-> **Experimental.** It does **not** yet handle real Component Model binaries or run components end to end. It is being rebuilt against the official test corpus.
-
 [![CI](https://github.com/awsm-cr/awsm-compose/actions/workflows/ci.yml/badge.svg)](https://github.com/awsm-cr/awsm-compose/actions/workflows/ci.yml)
 
 Combines several **WebAssembly components** into one, in pure Crystal.
@@ -45,7 +42,7 @@ File.write("composed.wasm", graph.compose_bytes)
 
 Errors are `Awsm::Compose::Error`s, or `Awsm::Error::Base` for components that are themselves malformed or invalid. The composed component is always validated.
 
-Core modules cannot be connected or passed on as imports. Components cannot share an import whose types refer to a resource that another of the components provides.
+Components cannot share an import whose types refer to a resource that another of the components provides.
 
 ## Development
 
@@ -53,6 +50,13 @@ Core modules cannot be connected or passed on as imports. Components cannot shar
 crystal spec
 crystal spec -Dmt
 crystal tool format --check
+```
+
+CI also wraps every component of the official Component Model test suite in a composed one. All of these have to pass `wasm-tools validate` and behave as before in the suite:
+
+```bash
+crystal build conformance/wrap.cr -o wrap
+python3 ../awsm-component-runtime/conformance/run.py WAST_RUNNER --transform ./wrap
 ```
 
 The components used by the specs are built from the `.wat` files next to them with `wasm-tools parse`.

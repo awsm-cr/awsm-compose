@@ -81,7 +81,9 @@ module Awsm::Compose
       first = needs.first
       return Types.substitute(first.type, first.subtyping.substitution) unless needs.all?(&.type.is_a?(Types::InstanceType))
       exports = {} of String => Types::Entity
+      names = {} of String => AST::ExternName
       needs.each do |need|
+        names = need.type.as(Types::InstanceType).export_names.merge(names)
         # What this finds out about types is about the merged type only.
         subtyping = need.subtyping.fork
         need.type.as(Types::InstanceType).exports.each do |export, type|
@@ -89,7 +91,7 @@ module Awsm::Compose
           Compose.check(subtyping, merged, type, "instances need different types of import `#{name}`: export `#{export}`")
         end
       end
-      Types::InstanceType.new(exports)
+      Types::InstanceType.new(exports, export_names: names)
     end
   end
 

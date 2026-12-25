@@ -50,13 +50,17 @@ module Awsm::Compose
 
     # Records the item that was imported or exported last.
     private def introduce(type : Types::Entity) : Item
-      sort = Types.sort(type).as(AST::Sort)
-      index = @builder.last(sort)
+      sort = Types.sort(type)
+      index = last(sort)
       case type
       when Types::InstanceType then @space.bind(index, type)
       when Types::TypeEntity   then @space.bind(type.type, index)
       end
       Item.new(AST::SortIndex.new(sort, index), type)
+    end
+
+    private def last(sort : AST::Sort | AST::CoreSort) : UInt32
+      sort.is_a?(AST::Sort) ? @builder.last(sort) : @builder.last_core_module
     end
 
     private def instantiate(name : String, subtyping : Component::Subtyping) : Nil
@@ -87,21 +91,36 @@ module Awsm::Compose
         instance, type = @instances[ref.instance]
         entity = type.exports[ref.name]
         sort = Types.sort(entity)
-        raise Error.new("core module `#{ref.name}` cannot be passed between instances") unless sort.is_a?(AST::Sort)
         @builder << AST::ExportAlias.new(sort, instance, ref.name)
-        @aliases[ref] = Item.new(AST::SortIndex.new(sort, @builder.last(sort)), entity)
+        @aliases[ref] = Item.new(AST::SortIndex.new(sort, last(sort)), entity)
       end
     end
 
-    # A function's type is stated in terms of the types exported before, since
-    # the instance's own types have no name outside of the composed component.
     private def export(export : Graph::Export) : Nil
       item = alias_export(export.source)
       type = item.type
-      ascribed = type.is_a?(Types::FuncType) ? @space.extern_type(type) : nil
-      introduced = @builder.add(AST::Export.new(AST::ExternName.new(export.name), item.target, ascribed)).as(Types::Entity)
+      target = item.target
+      ascribed = nil
+      # Functions and types are stated in terms of the types exported before, since
+      # the instance's own types have no name outside of the composed component.
+      case type
+      when Types::FuncType
+        ascribed = @space.extern_type(type)
+      when Types::TypeEntity
+        value_type = type.type.as?(Types::ValueType)
+        if value_type && !Types.free_resources(value_type).empty?
+          target = AST::SortIndex.new(AST::Sort::Type, @space.redefine(value_type))
+        end
+      end
+      introduced = @builder.add(AST::Export.new(name_of(export), target, ascribed)).as(Types::Entity)
       exported = introduce(introduced)
       @space.bind(type.type, exported.target.index) if type.is_a?(Types::TypeEntity)
+    end
+
+    # Includes the attributes of the name if it stays the same.
+    private def name_of(export : Graph::Export) : AST::ExternName
+      name = @instances[export.source.instance][1].export_names[export.source.name]? if export.name == export.source.name
+      name || AST::ExternName.new(export.name)
     end
   end
 end

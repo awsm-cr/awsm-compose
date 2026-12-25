@@ -9,6 +9,10 @@ private def graph : Compose::Graph
   Compose::Graph.new.add_component("app", APP).add_component("counter", COUNTER)
 end
 
+private def parse(text : String) : AST::Component
+  Awsm::Component::Text::Parser.parse(text)
+end
+
 # A component that expects `mode` to be something else than the others do.
 private def other_config : AST::Component
   mode = AST::ExportDecl.new(AST::ExternName.new("mode"), AST::TypeExtern.new(AST::TypeBound.new(0_u32)))
@@ -58,6 +62,54 @@ describe Awsm::Compose do
       composed = graph.instantiate("a", "counter").instantiate("b", "counter").export_all("a").compose
       composed.definitions.count(&.is_a?(Awsm::Component::AST::Component)).should eq 1
       composed.definitions.count(&.is_a?(Awsm::Component::AST::Instantiate)).should eq 2
+    end
+
+    it "passes on core modules" do
+      provider = parse(%[(component (core module $m (func (export "f") (result i32) i32.const 42)) (export "m" (core module $m)))])
+      user = parse(<<-WAT)
+        (component
+          (import "m" (core module $m (export "f" (func (result i32)))))
+          (core instance $i (instantiate $m))
+          (func (export "run") (result u32) (canon lift (core func $i "f"))))
+        WAT
+      both = Compose::Graph.new.add_component("provider", provider).add_component("user", user)
+      imports(both.instantiate("user", "user").export_all("user").compose_bytes).should eq ["m"]
+
+      both = Compose::Graph.new.add_component("provider", provider).add_component("user", user).plug("user", ["provider"]).export("provider", "m")
+      composed = both.compose_bytes
+      imports(composed).should be_empty
+      run(composed).call("run").should eq 42_u32
+    end
+
+    it "finds the names of resources in nested instances, and of resources in records" do
+      component = parse(<<-WAT)
+        (component
+          (type $R (resource (rep i32)))
+          (instance $inner (export "r" (type $R)))
+          (instance $outer (export "inner" (instance $inner)))
+          (export $outer' "outer" (instance $outer))
+          (alias export $outer' "inner" (instance $inner'))
+          (alias export $inner' "r" (type $R'))
+          (core func $drop (canon resource.drop $R'))
+          (func (export "drop") (param "x" (own $R')) (canon lift (core func $drop)))
+          (type $S (resource (rep i32)))
+          (export $S' "s" (type $S))
+          (type $record (record (field "s" (own $S'))))
+          (export "record" (type $record)))
+        WAT
+      composed = Compose::Graph.new.add_component("c", component).instantiate("c", "c").export_all("c").compose_bytes
+      Awsm::Component.load(composed).type.exports.keys.should eq ["outer", "s", "record", "drop"]
+    end
+
+    it "keeps attributes of names" do
+      component = parse(<<-WAT)
+        (component
+          (import "a:b/c@1" (version-suffix ".2.3") (instance $i (export "a:b/d@1" (version-suffix ".0.0") (instance))))
+          (export "a:b/e@0.2" (version-suffix ".6") (instance $i)))
+        WAT
+      composed = Compose::Graph.new.add_component("c", component).instantiate("c", "c").export_all("c").compose
+      composed.imports.map(&.name.version_suffix).should eq [".2.3"]
+      composed.exports.map(&.name.version_suffix).should eq [".6"]
     end
 
     it "accepts instances in any order" do

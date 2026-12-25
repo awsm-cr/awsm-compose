@@ -36,3 +36,27 @@ jobs:
         with:
           crystal: latest
       - run: crystal tool format --check
+
+  # Composed components must behave like the ones they are made of.
+  conformance:
+    name: Component Model test suite, composed
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: awsm-compose
+      - uses: actions/checkout@v4
+        with:
+          repository: awsm-cr/awsm-component-runtime
+          path: awsm-component-runtime
+      - uses: crystal-lang/install-crystal@v1
+        with:
+          crystal: latest
+      - uses: bytecodealliance/actions/wasm-tools/setup@v1
+        with:
+          version: 1.264.0
+      - name: Build
+        run: |
+          (cd awsm-component-runtime && shards install && crystal build conformance/wast_runner.cr -o wast_runner)
+          (cd awsm-compose && shards install && crystal build conformance/wrap.cr -o wrap)
+      - run: python3 awsm-component-runtime/conformance/run.py awsm-component-runtime/wast_runner --transform awsm-compose/wrap -v

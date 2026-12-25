@@ -14,9 +14,13 @@ module Awsm::Compose
     @value_types = {} of Types::ValueType => UInt32
     @resources = {} of Types::ResourceType => UInt32
 
-    # Types that can be aliased from an instance: its index and their names.
-    @exported_value_types = {} of Types::ValueType => {UInt32, String}
-    @exported_resources = {} of Types::ResourceType => {UInt32, String}
+    # Where a type is exported: an instance, the names of instances in it that lead
+    # to the type, and its name.
+    private record Path, instance : UInt32, inner : Array(String), name : String
+
+    # Types that can be aliased from an instance.
+    @exported_value_types = {} of Types::ValueType => Path
+    @exported_resources = {} of Types::ResourceType => Path
 
     def initialize(@parent : TypeSpace? = nil)
       @value_types.compare_by_identity
@@ -26,6 +30,12 @@ module Awsm::Compose
     # Adds a definition that introduces one type, and returns its index.
     protected abstract def define(definition : AST::TypeDef | AST::ExportAlias | AST::OuterAlias) : UInt32
 
+    # Adds an alias of an instance that another one exports, and returns its index.
+    protected abstract def define_instance(definition : AST::ExportAlias) : UInt32
+
+    # Adds the type of a core module, and returns its index.
+    protected abstract def define_core(definition : AST::CoreTypeDef) : UInt32
+
     # Makes a type known under an index.
     def bind(type : Types::AnyType, index : UInt32) : Nil
       case type
@@ -34,22 +44,25 @@ module Awsm::Compose
       end
     end
 
-    # Makes the types exported by an instance known.
-    def bind(instance : UInt32, type : Types::InstanceType) : Nil
+    # Makes the types exported by an instance, and by instances in it, known.
+    def bind(instance : UInt32, type : Types::InstanceType, inner : Array(String) = [] of String) : Nil
       type.exports.each do |name, entity|
         next unless entity.is_a?(Types::TypeEntity)
+        path = Path.new(instance, inner, name)
         case exported = entity.type
-        when Types::ValueType    then @exported_value_types[exported] = {instance, name}
-        when Types::ResourceType then @exported_resources[exported] ||= {instance, name}
+        when Types::ValueType    then @exported_value_types[exported] = path
+        when Types::ResourceType then @exported_resources[exported] ||= path
         end
       end
+      type.exports.each { |name, entity| bind(instance, entity, inner + [name]) if entity.is_a?(Types::InstanceType) }
     end
 
     # The index of a type with a name in this space.
     protected def find_local(type : Types::ValueType | Types::ResourceType) : UInt32?
-      index, export = type.is_a?(Types::ValueType) ? {@value_types[type]?, @exported_value_types[type]?} : {@resources[type]?, @exported_resources[type]?}
-      return index if index || export.nil?
-      define(AST::ExportAlias.new(AST::Sort::Type, *export)).tap { |alias_index| bind(type, alias_index) }
+      index, path = type.is_a?(Types::ValueType) ? {@value_types[type]?, @exported_value_types[type]?} : {@resources[type]?, @exported_resources[type]?}
+      return index if index || path.nil?
+      instance = path.inner.reduce(path.instance) { |outer, name| define_instance(AST::ExportAlias.new(AST::Sort::Instance, outer, name)) }
+      define(AST::ExportAlias.new(AST::Sort::Type, instance, path.name)).tap { |alias_index| bind(type, alias_index) }
     end
 
     # The index of a type with a name in this or an enclosing space.
@@ -110,15 +123,29 @@ module Awsm::Compose
 
     private def instance_type(type : Types::InstanceType) : UInt32
       space = DeclarationSpace.new(self)
-      type.exports.each { |name, entity| space.export(name, entity) }
+      type.exports.each { |name, entity| space.export(type.export_names[name]? || AST::ExternName.new(name), entity) }
       define(AST::TypeDef.new(AST::ScopeTypeDef.new(:instance, space.declarations)))
     end
 
     private def component_type(type : Types::ComponentType) : UInt32
       space = DeclarationSpace.new(self)
-      type.imports.each { |name, entity| space.import(name, entity) }
-      type.exports.each { |name, entity| space.export(name, entity) }
+      type.imports.each { |name, entity| space.import(type.import_names[name]? || AST::ExternName.new(name), entity) }
+      type.exports.each { |name, entity| space.export(type.export_names[name]? || AST::ExternName.new(name), entity) }
       define(AST::TypeDef.new(AST::ScopeTypeDef.new(:component, space.declarations)))
+    end
+
+    private def core_module_type(type : Types::CoreModuleType) : UInt32
+      declarations = [] of AST::CoreModuleDecl
+      section = type.types.section
+      section.groups.each { |group| declarations << AST::CoreRecGroup.new(group.map { |index| section[index] }) }
+      type.imports.each { |module_name, name, entity| declarations << AST::CoreImportDecl.new(module_name, name, entity.type) }
+      type.exports.each { |name, entity| declarations << AST::CoreExportDecl.new(name, entity.type) }
+      define_core(AST::CoreTypeDef.new(AST::CoreModuleType.new(declarations)))
+    end
+
+    # Defines a type again, in terms of the types that have a name now.
+    def redefine(type : Types::ValueType) : UInt32
+      define(AST::TypeDef.new(definition(type)))
     end
 
     # Describes the type of an import or export. A resource type without a name is
@@ -129,7 +156,7 @@ module Awsm::Compose
       in Types::InstanceType   then AST::InstanceExtern.new(instance_type(entity))
       in Types::ComponentType  then AST::ComponentExtern.new(component_type(entity))
       in Types::ValueEntity    then AST::ValueExtern.new(AST::ValueBound.new(nil, value_type(entity.type)))
-      in Types::CoreModuleType then raise Error.new("imports of core modules cannot be passed on to the composed component")
+      in Types::CoreModuleType then AST::CoreModuleExtern.new(core_module_type(entity))
       in Types::TypeEntity
         index = case type = entity.type
                 in Types::ResourceType  then find(type)
@@ -149,7 +176,20 @@ module Awsm::Compose
   class DeclarationSpace < TypeSpace
     getter declarations = [] of AST::Declaration
     @types = 0_u32
+    @core_types = 0_u32
     @instances = 0_u32
+
+    protected def define_instance(definition : AST::ExportAlias) : UInt32
+      @declarations << definition
+      @instances += 1
+      @instances - 1
+    end
+
+    protected def define_core(definition : AST::CoreTypeDef) : UInt32
+      @declarations << definition
+      @core_types += 1
+      @core_types - 1
+    end
 
     protected def define(definition : AST::TypeDef | AST::ExportAlias | AST::OuterAlias) : UInt32
       @declarations << definition
@@ -157,13 +197,13 @@ module Awsm::Compose
       @types - 1
     end
 
-    def import(name : String, entity : Types::Entity) : Nil
-      @declarations << AST::ImportDecl.new(AST::ExternName.new(name), extern_type(entity))
+    def import(name : AST::ExternName, entity : Types::Entity) : Nil
+      @declarations << AST::ImportDecl.new(name, extern_type(entity))
       introduce(entity)
     end
 
-    def export(name : String, entity : Types::Entity) : Nil
-      @declarations << AST::ExportDecl.new(AST::ExternName.new(name), extern_type(entity))
+    def export(name : AST::ExternName, entity : Types::Entity) : Nil
+      @declarations << AST::ExportDecl.new(name, extern_type(entity))
       introduce(entity)
     end
 
@@ -185,6 +225,16 @@ module Awsm::Compose
   class ComponentSpace < TypeSpace
     def initialize(@builder : Component::Builder)
       super(nil)
+    end
+
+    protected def define_instance(definition : AST::ExportAlias) : UInt32
+      @builder.add(definition)
+      @builder.last(:instance)
+    end
+
+    protected def define_core(definition : AST::CoreTypeDef) : UInt32
+      @builder << definition
+      @builder.last_core_type
     end
 
     protected def define(definition : AST::TypeDef | AST::ExportAlias | AST::OuterAlias) : UInt32
