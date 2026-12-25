@@ -4,7 +4,7 @@
 #
 #     wrap COMMANDS DIRECTORY
 #
-# Used with `run.py --transform` of awsm-component-runtime.
+# Used with `run.cr --transform` of awsm-component-runtime.
 require "json"
 require "../src/awsm-compose"
 

@@ -60,14 +60,14 @@ CI also wraps every component of the official Component Model test suite in a co
 
 ```bash
 crystal build conformance/wrap.cr -o wrap
-python3 ../awsm-component-runtime/conformance/run.py WAST_RUNNER --transform ./wrap
+crystal run ../awsm-component-runtime/conformance/run.cr -- WAST_RUNNER --transform ./wrap
 ```
 
 And it composes random components in random ways, some of them wrong, and damages some. Everything that comes out has to be valid for `wasm-tools`, and the rest has to be refused with an error:
 
 ```bash
 crystal build --release conformance/fuzz.cr -o fuzz
-python3 conformance/fuzz.py ./fuzz --seed 1 --count 500
+crystal run conformance/run_fuzz.cr -- ./fuzz --seed 1 --count 500
 ```
 
 The components used by the specs are built from the `.wat` files next to them with `wasm-tools parse`.

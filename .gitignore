@@ -6,4 +6,4 @@
 shard.lock
 spec/fixtures/
 shard.override.yml
-__pycache__/
+/conformance/.work/

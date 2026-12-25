@@ -67,9 +67,9 @@ jobs:
           version: 1.264.0
       - name: Build
         run: |
-          (cd awsm-component-runtime && shards install && crystal build conformance/wast_runner.cr -o wast_runner)
+          (cd awsm-component-runtime && shards install && crystal build conformance/wast_runner.cr -o wast_runner && crystal build conformance/run.cr -o run_suite)
           (cd awsm-compose && shards install && crystal build conformance/wrap.cr -o wrap)
-      - run: python3 awsm-component-runtime/conformance/run.py awsm-component-runtime/wast_runner --transform awsm-compose/wrap -v
+      - run: awsm-component-runtime/run_suite awsm-component-runtime/wast_runner --transform awsm-compose/wrap -v
 
   fuzz:
     name: Fuzzing
@@ -84,6 +84,9 @@ jobs:
         with:
           version: 1.264.0
       - name: Build
-        run: shards install && crystal build --release conformance/fuzz.cr -o fuzz
+        run: |
+          shards install
+          crystal build --release conformance/fuzz.cr -o fuzz
+          crystal build conformance/run_fuzz.cr -o run_fuzz
       # The components are different in every run, and the same if it is repeated.
-      - run: python3 conformance/fuzz.py ./fuzz --seed $((GITHUB_RUN_NUMBER * 1000)) --count 400
+      - run: ./run_fuzz ./fuzz --seed $((GITHUB_RUN_NUMBER * 1000)) --count 400

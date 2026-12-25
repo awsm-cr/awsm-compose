@@ -1,4 +1,4 @@
-# Composes components in random ways. Driven by fuzz.py.
+# Composes components in random ways. Driven by run_fuzz.cr.
 #
 #   fuzz OUTPUT_DIR < GROUPS
 #
