@@ -44,6 +44,10 @@ Errors are `Awsm::Compose::Error`s, or `Awsm::Error::Base` for components that a
 
 Components cannot share an import whose types refer to a resource that another of the components provides.
 
+What the composed component exports, or still imports, cannot use types of an interface that it neither imports nor exports. Export the instance that has them, too.
+
+Types that would be enormous when written out are refused, as a few bytes can stand for gigabytes.
+
 ## Development
 
 ```bash
@@ -57,6 +61,13 @@ CI also wraps every component of the official Component Model test suite in a co
 ```bash
 crystal build conformance/wrap.cr -o wrap
 python3 ../awsm-component-runtime/conformance/run.py WAST_RUNNER --transform ./wrap
+```
+
+And it composes random components in random ways, some of them wrong, and damages some. Everything that comes out has to be valid for `wasm-tools`, and the rest has to be refused with an error:
+
+```bash
+crystal build --release conformance/fuzz.cr -o fuzz
+python3 conformance/fuzz.py ./fuzz --seed 1 --count 500
 ```
 
 The components used by the specs are built from the `.wat` files next to them with `wasm-tools parse`.
