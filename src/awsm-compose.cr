@@ -7,6 +7,10 @@ require "./awsm/compose/type_space"
 require "./awsm/compose/import_set"
 require "./awsm/compose/composer"
 
+# WebAssembly in pure Crystal, made of the shards at https://github.com/awsm-cr.
+module Awsm
+end
+
 # Combines WebAssembly components into one.
 #
 # `Awsm::Compose.plug` connects components by the names of their imports and

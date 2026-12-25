@@ -1,7 +1,6 @@
 module Awsm::Compose
-  # Turns a graph into a component that contains the instantiated components.
-  #
   # :nodoc:
+  # Turns a graph into a component that contains the instantiated components.
   class Composer
     private alias AST = Component::AST
     private alias Types = Component::Types

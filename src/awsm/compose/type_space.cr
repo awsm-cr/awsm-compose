@@ -1,11 +1,10 @@
 module Awsm::Compose
+  # :nodoc:
   # An index space of types, in which resolved types can be described.
   #
   # Types that have a name there, or in an enclosing space, are referred to by it;
   # others are defined as needed. Value types are told apart by identity, since
   # equal types can have different names.
-  #
-  # :nodoc:
   abstract class TypeSpace
     alias AST = Component::AST
     alias Types = Component::Types
@@ -170,9 +169,8 @@ module Awsm::Compose
     end
   end
 
-  # The inside of an instance or component type.
-  #
   # :nodoc:
+  # The inside of an instance or component type.
   class DeclarationSpace < TypeSpace
     getter declarations = [] of AST::Declaration
     @types = 0_u32
@@ -219,9 +217,8 @@ module Awsm::Compose
     end
   end
 
-  # The types of the composed component itself.
-  #
   # :nodoc:
+  # The types of the composed component itself.
   class ComponentSpace < TypeSpace
     def initialize(@builder : Component::Builder)
       super(nil)

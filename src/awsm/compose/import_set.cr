@@ -1,11 +1,10 @@
 module Awsm::Compose
+  # :nodoc:
   # The imports of the composed component, each of which may serve several
   # instances.
   #
   # Components usually declare only the parts of an interface that they use, so an
   # import shared by several instances needs the parts that any of them uses.
-  #
-  # :nodoc:
   class ImportSet
     private alias AST = Component::AST
     private alias Types = Component::Types
@@ -95,9 +94,8 @@ module Awsm::Compose
     end
   end
 
-  # Checks a type, adding context to the error.
-  #
   # :nodoc:
+  # Checks a type, adding context to the error.
   def self.check(subtyping : Component::Subtyping, actual : Component::Types::Entity, expected : Component::Types::Entity, context : String) : Nil
     subtyping.check(actual, expected)
   rescue ex : ::Awsm::Error::ValidationError

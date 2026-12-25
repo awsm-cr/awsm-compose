@@ -143,10 +143,9 @@ module Awsm::Compose
     end
   end
 
+  # :nodoc:
   # Sorts names so that each comes after its dependencies, which the block
   # returns. Raises `CycleError`.
-  #
-  # :nodoc:
   def self.sort(names : Array(String), &dependencies : String -> Array(String)) : Array(String)
     sorted = Set(String).new
     names.each do |root|
