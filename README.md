@@ -8,6 +8,7 @@ Combines several **WebAssembly components** into one, in pure Crystal.
 dependencies:
   awsm-compose:
     github: awsm-cr/awsm-compose
+    version: ~> 0.1.0
 ```
 
 ## Usage
