@@ -22,6 +22,21 @@ private def other_config : AST::Component
   ] of AST::Definition)
 end
 
+# A component with many exports, and one that imports the first of them.
+private def crowd(exports : Int32, imports : Int32) : {AST::Component, AST::Component}
+  plug = String.build do |text|
+    text << "(component (instance $i)"
+    exports.times { |index| text << %[(export "a:b/i#{index}@1.0.1" (instance $i))] }
+    text << ")"
+  end
+  socket = String.build do |text|
+    text << "(component"
+    imports.times { |index| text << %[(import "a:b/i#{index}@1.0.0" (instance))] }
+    text << ")"
+  end
+  {parse(plug), parse(socket)}
+end
+
 describe Awsm::Compose do
   describe ".plug" do
     it "connects components, sharing the imports that are left" do
@@ -43,6 +58,17 @@ describe Awsm::Compose do
   end
 
   describe Awsm::Compose::Graph do
+    it "takes time in proportion to the number of imports and exports" do
+      plug, socket = crowd(10_000, 1000)
+      graph = Compose::Graph.new.add_component("plug", plug).add_component("socket", socket)
+      before = Process.times.utime
+      graph.plug("socket", ["plug"])
+      graph.export_all("plug")
+      (Process.times.utime - before).should be < 5
+      graph.instances["socket"].sources.size.should eq 1000
+      graph.exports.size.should eq 10_000
+    end
+
     it "connects instances as told" do
       composed = graph
         .instantiate("first", "counter", {CONFIG => ImportRef.new("test:demo/config@1.0.7")})

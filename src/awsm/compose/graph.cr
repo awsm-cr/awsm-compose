@@ -34,6 +34,7 @@ module Awsm::Compose
 
     # :nodoc:
     getter exports = [] of Export
+    @export_names = Set(String).new
 
     # Adds a component, which is validated. It only becomes part of the
     # composition when it is instantiated.
@@ -62,7 +63,7 @@ module Awsm::Compose
     # is given.
     def export(instance : String, name : String, as public_name : String = name) : self
       raise MissingExportError.new(name, instance) unless type_of(instance).exports.has_key?(name)
-      raise DuplicateNameError.new("export", public_name) if @exports.any? { |export| export.name == public_name }
+      raise DuplicateNameError.new("export", public_name) unless @export_names.add?(public_name)
       @exports << Export.new(ExportRef.new(instance, name), public_name)
       self
     end
@@ -80,13 +81,14 @@ module Awsm::Compose
     # with the same name or, failing that, with a semver-compatible version.
     # Earlier plugs take precedence.
     def plug(socket : String, plugs : Array(String)) : self
+      offers = plugs.map { |plug| {plug, Offer.new(component(plug).type.exports)} }
       pending = [socket]
       until pending.empty?
         name = pending.shift
         next if @instances.has_key?(name)
         sources = {} of String => Source
         component(name).type.imports.each do |import, type|
-          next unless source = find_plug(plugs, name, import, type)
+          next unless source = find_plug(offers, name, import, type)
           sources[import] = source
           pending << source.instance
         end
@@ -95,14 +97,42 @@ module Awsm::Compose
       export_all(socket)
     end
 
-    private def find_plug(plugs, importer : String, import : String, type) : ExportRef?
-      plugs.each do |plug|
+    private def find_plug(offers, importer : String, import : String, type) : ExportRef?
+      offers.each do |plug, offer|
         next if plug == importer
-        exports = component(plug).type.exports.select { |_, export| Component::Types.sort(export) == Component::Types.sort(type) }
-        name = exports.has_key?(import) ? import : Component::Names.find_compatible(exports.keys.to_h { |key| {key, key} }, import)
+        name = offer.find(import, type)
         return ExportRef.new(plug, name) if name
       end
       nil
+    end
+
+    # What a component exports, by sort and name.
+    private class Offer
+      @exports : Hash(String, Component::Types::Entity)
+
+      def initialize(@exports)
+        # The exports that `Component::Names.find_compatible` can choose from.
+        @versions = {} of {Component::AST::Sort | Component::AST::CoreSort, String} => Hash(String, String)
+        @exports.each do |name, entity|
+          next unless key = key_of(name)
+          (@versions[{Component::Types.sort(entity), key}] ||= {} of String => String)[name] = name
+        end
+      end
+
+      # The name of what satisfies an import, if anything does.
+      def find(import : String, type : Component::Types::Entity) : String?
+        sort = Component::Types.sort(type)
+        same = @exports[import]?
+        return import if same && Component::Types.sort(same) == sort
+        key = key_of(import) || return
+        versions = @versions[{sort, key}]? || return
+        Component::Names.find_compatible(versions, import)
+      end
+
+      private def key_of(name : String) : String?
+        parsed = Component::Names.parse(name)
+        parsed.key if parsed.is_a?(Component::Names::InterfaceName) && parsed.version
+      end
     end
 
     private def component(name : String) : Component::ComponentInfo
